@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Live Monitoring Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #0d1117;
+      --surface:   #161b22;
+      --surface2:  #1c2333;
+      --border:    #30363d;
+      --text:      #e6edf3;
+      --muted:     #8b949e;
+      --green:     #3fb950;
+      --blue:      #58a6ff;
+      --amber:     #e3b341;
+      --red:       #f85149;
+      --purple:    #bc8cff;
+      --radius:    10px;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+      font-size: 14px;
+      min-height: 100vh;
+    }
+
+    /* ── Header ── */
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 24px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    header .logo {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 16px;
+      font-weight: 600;
+    }
+    .dot {
+      width: 9px; height: 9px;
+      border-radius: 50%;
+      background: var(--red);
+      animation: blink 1.2s infinite;
+    }
+    .dot.live { background: var(--green); }
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50%       { opacity: 0.3; }
+    }
+    .status-badge {
+      padding: 4px 10px;
+      border-radius: 20px;
+      font-size: 12px;
+      font-weight: 500;
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .status-badge.connected {
+      color: var(--green);
+      border-color: var(--green);
+    }
+
+    /* ── Layout ── */
+    .container { padding: 20px 24px; max-width: 1400px; margin: 0 auto; }
+
+    /* ── Stat cards ── */
+    .stats-row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    .stat-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 18px;
+    }
+    .stat-card .label {
+      font-size: 12px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-bottom: 6px;
+    }
+    .stat-card .value {
+      font-size: 32px;
+      font-weight: 700;
+      line-height: 1;
+    }
+    .stat-card .sub {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+    .stat-card.humans  .value { color: var(--green); }
+    .stat-card.vehicles .value { color: var(--blue); }
+    .stat-card.fps     .value { color: var(--amber); }
+    .stat-card.total   .value { color: var(--purple); }
+
+    /* ── Main grid ── */
+    .main-grid {
+      display: grid;
+      grid-template-columns: 1fr 360px;
+      gap: 16px;
+    }
+    @media (max-width: 900px) {
+      .main-grid { grid-template-columns: 1fr; }
+    }
+
+    /* ── Video feed ── */
+    .feed-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+    .feed-panel .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+    }
+    .panel-title {
+      font-size: 13px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    #feed-img {
+      width: 100%;
+      display: block;
+      min-height: 320px;
+      background: #000;
+      object-fit: contain;
+    }
+    #feed-placeholder {
+      width: 100%;
+      min-height: 320px;
+      background: #0a0e14;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      color: var(--muted);
+      gap: 10px;
+    }
+    .spinner {
+      width: 32px; height: 32px;
+      border: 3px solid var(--border);
+      border-top-color: var(--blue);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Side panel ── */
+    .side-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+    .panel .panel-header {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+    }
+    .panel-body { padding: 16px; }
+
+    /* Vehicle breakdown */
+    .v-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .v-row:last-child { border-bottom: none; }
+    .v-label { color: var(--muted); text-transform: capitalize; }
+    .v-count {
+      font-weight: 600;
+      color: var(--blue);
+      font-size: 15px;
+    }
+    .v-bar-wrap {
+      height: 4px;
+      background: var(--border);
+      border-radius: 2px;
+      margin-top: 4px;
+      margin-bottom: 2px;
+    }
+    .v-bar {
+      height: 4px;
+      background: var(--blue);
+      border-radius: 2px;
+      transition: width 0.4s ease;
+    }
+
+    /* Chart */
+    .chart-wrap {
+      padding: 12px 16px 16px;
+      height: 200px;
+    }
+
+    /* Alert log */
+    .alert-list { max-height: 180px; overflow-y: auto; }
+    .alert-item {
+      display: flex;
+      gap: 8px;
+      padding: 7px 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+    }
+    .alert-item:last-child { border-bottom: none; }
+    .alert-time { color: var(--muted); white-space: nowrap; }
+    .alert-msg  { color: var(--text); }
+
+    /* Settings panel */
+    .setting-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 0;
+    }
+    .setting-label { color: var(--muted); font-size: 13px; }
+    input[type="number"] {
+      width: 64px;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 4px 8px;
+      font-size: 13px;
+    }
+    button.btn {
+      background: var(--blue);
+      color: #000;
+      border: none;
+      border-radius: 6px;
+      padding: 7px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      width: 100%;
+      margin-top: 10px;
+      transition: opacity 0.15s;
+    }
+    button.btn:hover { opacity: 0.85; }
+
+    /* Timestamp */
+    .ts { font-size: 12px; color: var(--muted); }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="dot" id="live-dot"></div>
+    Live Monitoring System
+  </div>
+  <div style="display:flex;align-items:center;gap:12px">
+    <span class="ts" id="clock">--:--:--</span>
+    <span class="status-badge" id="ws-badge">Connecting…</span>
+  </div>
+</header>
+
+<div class="container">
+  <!-- Stat cards -->
+  <div class="stats-row">
+    <div class="stat-card humans">
+      <div class="label">👤 Humans detected</div>
+      <div class="value" id="stat-humans">0</div>
+      <div class="sub">in current frame</div>
+    </div>
+    <div class="stat-card vehicles">
+      <div class="label">🚗 Vehicles detected</div>
+      <div class="value" id="stat-vehicles">0</div>
+      <div class="sub">in current frame</div>
+    </div>
+    <div class="stat-card total">
+      <div class="label">📦 Total objects</div>
+      <div class="value" id="stat-total">0</div>
+      <div class="sub">humans + vehicles</div>
+    </div>
+    <div class="stat-card fps">
+      <div class="label">⚡ Camera FPS</div>
+      <div class="value" id="stat-fps">0</div>
+      <div class="sub">frames / second</div>
+    </div>
+  </div>
+
+  <!-- Main grid -->
+  <div class="main-grid">
+
+    <!-- Video feed -->
+    <div class="feed-panel">
+      <div class="panel-header">
+        <span class="panel-title">
+          <span>📷</span> Live Camera Feed — TAHDCO_111
+        </span>
+        <span class="ts" id="feed-ts">--:--:--</span>
+      </div>
+      <div id="feed-placeholder">
+        <div class="spinner"></div>
+        <span>Connecting to stream…</span>
+      </div>
+      <img id="feed-img" style="display:none" alt="Live detection feed" />
+    </div>
+
+    <!-- Side panels -->
+    <div class="side-panel">
+
+      <!-- Chart -->
+      <div class="panel">
+        <div class="panel-header">
+          <span class="panel-title">📈 Detection history</span>
+        </div>
+        <div class="chart-wrap">
+          <canvas id="history-chart"></canvas>
+        </div>
+      </div>
+
+      <!-- Vehicle breakdown -->
+      <div class="panel">
+        <div class="panel-header">
+          <span class="panel-title">🚘 Vehicle types</span>
+        </div>
+        <div class="panel-body" id="vehicle-breakdown">
+          <span style="color:var(--muted);font-size:13px">No vehicles detected</span>
+        </div>
+      </div>
+
+      <!-- Alert log -->
+      <div class="panel">
+        <div class="panel-header">
+          <span class="panel-title">🔔 Activity log</span>
+        </div>
+        <div class="panel-body">
+          <div class="alert-list" id="alert-list"></div>
+        </div>
+      </div>
+
+      <!-- Settings / thresholds -->
+      <div class="panel">
+        <div class="panel-header">
+          <span class="panel-title">⚙️ Alert thresholds</span>
+        </div>
+        <div class="panel-body">
+          <div class="setting-row">
+            <span class="setting-label">Human count alert</span>
+            <input type="number" id="thresh-human" value="5" min="1" />
+          </div>
+          <div class="setting-row">
+            <span class="setting-label">Vehicle count alert</span>
+            <input type="number" id="thresh-vehicle" value="3" min="1" />
+          </div>
+          <button class="btn" onclick="saveThresholds()">Save thresholds</button>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<script>
+// ── Config ──────────────────────────────
+const WS_URL = "ws://localhost:8000/ws";
+
+// ── State ───────────────────────────────
+let threshHuman   = 5;
+let threshVehicle = 3;
+let prevHumans    = 0;
+let prevVehicles  = 0;
+const MAX_LOG     = 30;
+
+// ── Clock ───────────────────────────────
+setInterval(() => {
+  document.getElementById("clock").textContent =
+    new Date().toLocaleTimeString();
+}, 1000);
+
+// ── Chart ───────────────────────────────
+const ctx    = document.getElementById("history-chart").getContext("2d");
+const labels = [];
+const hData  = [];
+const vData  = [];
+
+const chart = new Chart(ctx, {
+  type: "line",
+  data: {
+    labels,
+    datasets: [
+      {
+        label: "Humans",
+        data: hData,
+        borderColor: "#3fb950",
+        backgroundColor: "rgba(63,185,80,0.08)",
+        borderWidth: 2,
+        tension: 0.3,
+        pointRadius: 2,
+        fill: true,
+      },
+      {
+        label: "Vehicles",
+        data: vData,
+        borderColor: "#58a6ff",
+        backgroundColor: "rgba(88,166,255,0.08)",
+        borderWidth: 2,
+        tension: 0.3,
+        pointRadius: 2,
+        fill: true,
+      },
+    ],
+  },
+  options: {
+    responsive: true,
+    maintainAspectRatio: false,
+    animation: false,
+    plugins: {
+      legend: {
+        labels: { color: "#8b949e", font: { size: 11 }, boxWidth: 12 }
+      }
+    },
+    scales: {
+      x: {
+        ticks: { color: "#8b949e", maxTicksLimit: 6, font: { size: 10 } },
+        grid:  { color: "#1c2333" },
+      },
+      y: {
+        beginAtZero: true,
+        ticks: { color: "#8b949e", font: { size: 10 }, stepSize: 1 },
+        grid:  { color: "#1c2333" },
+      },
+    },
+  },
+});
+
+function pushChart(ts, h, v) {
+  labels.push(ts);
+  hData.push(h);
+  vData.push(v);
+  if (labels.length > 20) {
+    labels.shift(); hData.shift(); vData.shift();
+  }
+  chart.update("none");
+}
+
+// ── Activity log ────────────────────────
+function addLog(msg) {
+  const list = document.getElementById("alert-list");
+  const t    = new Date().toLocaleTimeString();
+  const el   = document.createElement("div");
+  el.className = "alert-item";
+  el.innerHTML = `<span class="alert-time">${t}</span><span class="alert-msg">${msg}</span>`;
+  list.prepend(el);
+  while (list.children.length > MAX_LOG) list.removeChild(list.lastChild);
+}
+
+// ── Vehicle breakdown ───────────────────
+function renderVehicles(vtypes) {
+  const el  = document.getElementById("vehicle-breakdown");
+  const total = Object.values(vtypes).reduce((a, b) => a + b, 0);
+  if (total === 0) {
+    el.innerHTML = '<span style="color:var(--muted);font-size:13px">No vehicles detected</span>';
+    return;
+  }
+  el.innerHTML = Object.entries(vtypes).map(([type, count]) => {
+    const pct = Math.round((count / total) * 100);
+    return `
+      <div class="v-row">
+        <div>
+          <div style="display:flex;justify-content:space-between">
+            <span class="v-label">${type}</span>
+            <span class="v-count">${count}</span>
+          </div>
+          <div class="v-bar-wrap">
+            <div class="v-bar" style="width:${pct}%"></div>
+          </div>
+        </div>
+      </div>`;
+  }).join("");
+}
+
+// ── Alert checks ────────────────────────
+function checkAlerts(h, v) {
+  if (h !== prevHumans)    addLog(`Humans: ${prevHumans} → ${h}`);
+  if (v !== prevVehicles)  addLog(`Vehicles: ${prevVehicles} → ${v}`);
+  if (h >= threshHuman)    addLog(`⚠️ Human threshold exceeded (${h})`);
+  if (v >= threshVehicle)  addLog(`⚠️ Vehicle threshold exceeded (${v})`);
+  prevHumans   = h;
+  prevVehicles = v;
+}
+
+function saveThresholds() {
+  threshHuman   = parseInt(document.getElementById("thresh-human").value)   || 5;
+  threshVehicle = parseInt(document.getElementById("thresh-vehicle").value) || 3;
+  addLog(`Thresholds updated → Human: ${threshHuman}, Vehicle: ${threshVehicle}`);
+}
+
+// ── WebSocket ───────────────────────────
+function connect() {
+  const badge  = document.getElementById("ws-badge");
+  const dot    = document.getElementById("live-dot");
+  const ws     = new WebSocket(WS_URL);
+
+  ws.onopen = () => {
+    badge.textContent = "Connected";
+    badge.classList.add("connected");
+    dot.classList.add("live");
+    addLog("WebSocket connected to backend");
+  };
+
+  ws.onmessage = (evt) => {
+    const d = JSON.parse(evt.data);
+
+    // Counters
+    document.getElementById("stat-humans").textContent   = d.human_count;
+    document.getElementById("stat-vehicles").textContent = d.vehicle_count;
+    document.getElementById("stat-total").textContent    = d.human_count + d.vehicle_count;
+    document.getElementById("stat-fps").textContent      = d.fps;
+    document.getElementById("feed-ts").textContent       = d.timestamp;
+
+    // Video frame
+    if (d.frame) {
+      const img  = document.getElementById("feed-img");
+      const ph   = document.getElementById("feed-placeholder");
+      img.src    = "data:image/jpeg;base64," + d.frame;
+      img.style.display = "block";
+      ph.style.display  = "none";
+    }
+
+    // Chart
+    if (d.history && d.history.length > 0) {
+      const last = d.history[d.history.length - 1];
+      pushChart(last.ts, last.humans, last.vehicles);
+    }
+
+    // Vehicles
+    renderVehicles(d.vehicle_types || {});
+
+    // Alerts
+    checkAlerts(d.human_count, d.vehicle_count);
+  };
+
+  ws.onclose = () => {
+    badge.textContent = "Disconnected";
+    badge.classList.remove("connected");
+    dot.classList.remove("live");
+    addLog("⚠️ Connection lost. Reconnecting in 3s…");
+    setTimeout(connect, 3000);
+  };
+
+  ws.onerror = () => {
+    addLog("WebSocket error — check backend is running");
+    ws.close();
+  };
+}
+
+connect();
+addLog("Dashboard initialized");
+</script>
+
+</body>
+</html>
